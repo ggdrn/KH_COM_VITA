@@ -651,6 +651,17 @@ static inline void MixSample(s8* right, s8* left, s32 sample, u32 volR, u32 volL
     *left = (s8)(*left + ((sample * (s32)volL) >> 8));
 }
 
+/* Each channel's volume as it was at the end of the last frame. The engine
+ * updates the envelopes once per VBlank; stepping the volume at every frame
+ * boundary is a 60 Hz "zipper" buzz, so the mix ramps (16.16) from the last
+ * frame's volume to this one's across the frame (as ReKHCoM does). */
+static s32 sLastVolR[MAX_DIRECTSOUND_CHANNELS], sLastVolL[MAX_DIRECTSOUND_CHANNELS];
+
+/* The sample after the current one, for the interpolation: past the end of
+ * the wave it is the loop's start, or the last sample again, never the bytes
+ * that follow the wave in memory (other data on the Vita). */
+#define NEXT_SAMPLE(cur, count, s0) ((count) > 1 ? *(cur) : loopLen != 0 ? *loopStart : (s0))
+
 static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
     s32 samples = si->pcmSamplesPerVBlank;
     SoundChannel* chan;
@@ -678,6 +689,8 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
         u8 flags = chan->statusFlags;
         u32 env;
         u32 volR, volL;
+        s32 rampR, rampL, stepR, stepL;
+        int ci = (int)(chan - si->chans);
         const s8* loopStart = NULL;
         s32 loopLen = 0;
         s8* out;
@@ -693,6 +706,7 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
                 continue;
             }
             flags = SOUND_CHANNEL_SF_ENV_ATTACK;
+            sLastVolR[ci] = sLastVolL[ci] = 0; /* a new note rises from silence */
             chan->currentPointer = wav->data;
             chan->count = wav->size;
             chan->fw = 0;
@@ -749,6 +763,12 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
         volL = (chan->leftVolume * env) >> 8;
         chan->envelopeVolumeRight = volR;
         chan->envelopeVolumeLeft = volL;
+        rampR = sLastVolR[ci] << 16;
+        rampL = sLastVolL[ci] << 16;
+        stepR = samples > 0 ? (((s32)volR << 16) - rampR) / samples : 0;
+        stepL = samples > 0 ? (((s32)volL << 16) - rampL) / samples : 0;
+        sLastVolR[ci] = volR;
+        sLastVolL[ci] = volL;
 
         if (flags & 0x10) {
             loopStart = wav->data + wav->loopStart;
@@ -762,7 +782,9 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
             s32 count = chan->count;
 
             while (n > 0) {
-                MixSample(out, out + PCM_DMA_BUF_SIZE, *cur++, volR, volL);
+                MixSample(out, out + PCM_DMA_BUF_SIZE, *cur++, (u32)(rampR >> 16), (u32)(rampL >> 16));
+                rampR += stepR;
+                rampL += stepL;
                 out++;
                 n--;
                 if (--count == 0) {
@@ -787,11 +809,14 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
             int stopped = 0;
 
             cur++;
-            delta = *cur - s0;
+            delta = NEXT_SAMPLE(cur, count, s0) - s0;
             while (n > 0) {
                 u32 adv;
 
-                MixSample(out, out + PCM_DMA_BUF_SIZE, s0 + (((s32)fw * delta) >> 23), volR, volL);
+                MixSample(out, out + PCM_DMA_BUF_SIZE, s0 + (((s32)fw * delta) >> 23), (u32)(rampR >> 16),
+                          (u32)(rampL >> 16));
+                rampR += stepR;
+                rampL += stepL;
                 out++;
                 n--;
                 fw += step;
@@ -824,7 +849,7 @@ static void SoundMainRAM_Mix(SoundInfo* si, s8* buf) {
                     s0 = *cur;
                 }
                 cur++;
-                delta = *cur - s0;
+                delta = NEXT_SAMPLE(cur, count, s0) - s0;
             }
             if (!stopped) {
                 chan->fw = fw;

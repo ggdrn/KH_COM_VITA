@@ -510,7 +510,7 @@ static const uint8_t sObjSize[3][4][2] = {
 };
 
 /* Decodes OAM once per frame; returns the number of drawable sprites. */
-static int DecodeObjs(const uint8_t* oamMem, int bitmapMode, PpuObj* out) {
+static int DecodeObjs(const uint8_t* oamMem, const uint8_t* hdObj, int bitmapMode, PpuObj* out) {
     int i, n = 0;
 
     for (i = 0; i < 128; i++) {
@@ -522,6 +522,10 @@ static int DecodeObjs(const uint8_t* oamMem, int bitmapMode, PpuObj* out) {
         PpuObj* o = &out[n];
 
         if ((!affine && (a0 & 0x200)) || shape == 3 || mode == 3) {
+            continue;
+        }
+        /* A dialogue glyph drawn with the outline font instead (vita_hdtext.c). */
+        if (hdObj[i]) {
             continue;
         }
         o->tile = a2 & 0x3FF;
@@ -1139,7 +1143,7 @@ void PpuPrepareFrame(const PpuFrame* frame) {
     PpuCtx* c = &sCtx[0];
     int y;
 
-    sObjCount = DecodeObjs(frame->oam, bitmapMode, sObjs);
+    sObjCount = DecodeObjs(frame->oam, frame->hdObj, bitmapMode, sObjs);
     for (y = 0; y < GBA_SCREEN_HEIGHT; y++) {
         AffineState* a = &sAffine[y];
 

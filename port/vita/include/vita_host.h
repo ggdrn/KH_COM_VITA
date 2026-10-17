@@ -46,8 +46,11 @@ typedef struct PortConfig {
     /* Game options (menu, game tab). */
     int fieldHud;      /* HP display while exploring the map (src/btl/btl2.c) */
     int saveBank;      /* 1..SAVE_BANKS: which save file holds the game's two slots */
-    int wideMenus;     /* pause / save menus widened to the whole screen */
+    int wideMenus;     /* menu screens' margins: 0 bars, 1 stretched, 2 from their art */
     int skipIntro;     /* launch straight into the title menu */
+    int fastText;      /* dialogue types one character a frame */
+    int smoothAudio;   /* 9 kHz low-pass on the output (vita_audio.c) */
+    int hdText;        /* dialogue drawn with an outline font (vita_hdtext.c) */
     int dumpFrames;    /* config.ini only: save some frames' renderer input (vita_render.c) */
 } PortConfig;
 
@@ -89,6 +92,17 @@ void RenderSetScaledSlots(uint32_t* const data[SCALED_SLOTS], int stride);
  * whole screen; valid until RenderUnlockFront. */
 const uint32_t* RenderLockFront(int* slot, int* factor, int* wide);
 void RenderUnlockFront(void);
+/* The front frame's HD text glyphs (between RenderLockFront and RenderUnlockFront). */
+struct PpuGlyph;
+int RenderFrontGlyphs(struct PpuGlyph* out);
+
+/* HD text (vita_hdtext.c): the font is loaded by VideoInit; the game thread
+ * fills a frame's glyph list at capture; VideoPresent draws it over the frame
+ * (x0..x1: the frame's placement, u0..u1: its texture columns shown). */
+struct PpuFrame;
+void HdTextInit(void);
+void HdTextCapture(struct PpuFrame* f, int width);
+void HdTextDraw(const struct PpuGlyph* g, int n, float x0, float x1, float u0, float u1, int frameW);
 extern volatile uint32_t gPortRenderUs;
 extern volatile uint32_t gPortScaleUs;
 /* Frames the game submitted unchanged, so not drawn again (vita_render.c). */

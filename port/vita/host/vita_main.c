@@ -51,8 +51,11 @@ PortConfig gPortConfig = {
     .rightStick = 1,
     .fieldHud = 1,
     .saveBank = 1,
-    .wideMenus = 1,
+    .wideMenus = 2,
     .skipIntro = 0,
+    .fastText = 0,
+    .smoothAudio = 0,
+    .hdText = 0,
 };
 
 static const char* const sUpscaleNames[UPSCALE_COUNT] = { "off", "scale2x", "scale3x", "mmpx" };
@@ -251,6 +254,10 @@ int PortSkipIntro(void) {
     return gPortConfig.skipIntro;
 }
 
+int PortFastText(void) {
+    return gPortConfig.fastText;
+}
+
 /* Game thread (the menu runs there, with the game paused). */
 void PortSetSaveBank(int bank) {
     if (bank == sSaveBank) {
@@ -271,6 +278,8 @@ void PortSetSaveBank(int bank) {
     }
     /* A new bank gets formatted (its writes go to the new file). */
     PortCheckSaveBank();
+    /* ... and its header replaces the old bank's in the game's memory. */
+    PortReloadSaveHeader();
     PortSaveConfig();
 }
 
@@ -278,7 +287,7 @@ void PortSetSaveBank(int bank) {
 
 void PortSaveConfig(void) {
     static const char* const displays[] = { "wide", "fit", "stretch" };
-    char buf[2048];
+    char buf[3072];
     int len;
     SceUID fd;
 
@@ -298,6 +307,8 @@ void PortSaveConfig(void) {
                    "sharp=%d\n"
                    "# gba_colors=1: colours as on the GBA's screen\n"
                    "gba_colors=%d\n"
+                   "# hd_text=1: dialogue drawn with an outline font at the screen's resolution\n"
+                   "hd_text=%d\n"
                    "# Control additions (also in the Start + L + R menu), 1 = on:\n"
                    "# touch_unstock: off, hold, double_tap or both: the rear touch returns the\n"
                    "# stocked cards to the hand when held, or tapped twice within half a second\n"
@@ -315,20 +326,26 @@ void PortSaveConfig(void) {
                    "field_hud=%d\n"
                    "# save_bank: 1-5, which save file the game's two slots use (khcom.sav, khcom2.sav...)\n"
                    "save_bank=%d\n"
-                   "# wide_menus=1: menu screens (deck, world map, map/world cards, status, journal) stretched to 16:9\n"
+                   "# wide_menus: menu screens (deck, world map, map/world cards, status, journal, moogle shop):\n"
+                   "# 0 bars, 1 stretched to 16:9, 2 margins carrying on the menu's own art\n"
                    "wide_menus=%d\n"
                    "# skip_intro=1: launch straight into the title menu (no logos)\n"
                    "skip_intro=%d\n"
+                   "# fast_text=1: dialogue types one character a frame\n"
+                   "fast_text=%d\n"
+                   "# smooth_audio=1: softer sound (9 kHz low-pass filter)\n"
+                   "smooth_audio=%d\n"
                    "# dump_frames=1: every 5 s save a frame's renderer input to ux0:data/khcom/frames\n"
                    "# (up to 30, for performance work; send them to the developer)\n"
                    "dump_frames=%d\n",
                    displays[gPortConfig.display], gPortConfig.filter == FILTER_NEAREST ? "nearest" : "linear",
                    gPortConfig.swapAB, sUpscaleNames[gPortConfig.upscale],
-                   sTargetNames[gPortConfig.upscaleTarget], gPortConfig.sharp, gPortConfig.gbaColors,
+                   sTargetNames[gPortConfig.upscaleTarget], gPortConfig.sharp, gPortConfig.gbaColors, gPortConfig.hdText,
                    sTouchNames[gPortConfig.touchUnstock], sHoldNames[gPortConfig.unstockHold],
                    gPortConfig.squareDodge, gPortConfig.triangleLR,
                    gPortConfig.rightStick, gPortConfig.fieldHud, gPortConfig.saveBank,
-                   gPortConfig.wideMenus, gPortConfig.skipIntro, gPortConfig.dumpFrames);
+                   gPortConfig.wideMenus, gPortConfig.skipIntro, gPortConfig.fastText,
+                   gPortConfig.smoothAudio, gPortConfig.dumpFrames);
     fd = sceIoOpen(CONFIG_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
     if (fd >= 0) {
         sceIoWrite(fd, buf, len);
@@ -408,10 +425,17 @@ static void LoadConfig(void) {
             gPortConfig.rightStick = atoi(eq) != 0;
         } else if (!strcmp(line, "skip_intro")) {
             gPortConfig.skipIntro = atoi(eq) != 0;
+        } else if (!strcmp(line, "hd_text")) {
+            gPortConfig.hdText = atoi(eq) != 0;
+        } else if (!strcmp(line, "fast_text")) {
+            gPortConfig.fastText = atoi(eq) != 0;
+        } else if (!strcmp(line, "smooth_audio")) {
+            gPortConfig.smoothAudio = atoi(eq) != 0;
         } else if (!strcmp(line, "dump_frames")) {
             gPortConfig.dumpFrames = atoi(eq) != 0;
         } else if (!strcmp(line, "wide_menus")) {
-            gPortConfig.wideMenus = atoi(eq) != 0;
+            i = atoi(eq);
+            gPortConfig.wideMenus = i >= 0 && i <= 2 ? i : 2;
         } else if (!strcmp(line, "field_hud")) {
             gPortConfig.fieldHud = atoi(eq) != 0;
         } else if (!strcmp(line, "save_bank")) {

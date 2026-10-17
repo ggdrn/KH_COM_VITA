@@ -1,10 +1,12 @@
 /*
  * Port menu, opened with Start + L + R (vita_input.c), in tabs switched with
  * L / R:
- *   PICTURE   the picture enhancements (vita_video.c, vita_render.c),
+ *   PICTURE   the picture enhancements (vita_video.c, vita_render.c,
+ *             vita_hdtext.c),
  *   CONTROLS  the control additions, each of which can be turned off
  *             (vita_input.c),
- *   GAME      the HP display on the field and the save bank (vita_main.c),
+ *   GAME      the HP display on the field, the save bank, fast dialogue and
+ *             the audio filter (vita_main.c, vita_audio.c),
  *   BOSSES    boss practice: fight again a boss already beaten, with no XP or
  *             rewards (port/vita/game/boss_practice.c); only while exploring
  *             a world's rooms; elsewhere (battles, menus, events) the tab is
@@ -70,15 +72,16 @@ typedef struct {
     int* toggle;
 } Item;
 
-enum { ITEM_UPSCALE = 1, ITEM_TARGET, ITEM_BANK, ITEM_TOUCH, ITEM_HOLD, ITEM_CLOSE };
+enum { ITEM_UPSCALE = 1, ITEM_TARGET, ITEM_BANK, ITEM_TOUCH, ITEM_HOLD, ITEM_WIDE, ITEM_CLOSE };
 
-#define MAX_ITEMS 6
+#define MAX_ITEMS 7
 
 static const Item sPictureItems[] = {
     { "SMOOTH EDGES", "SCALE2X/3X ROUND EDGES / MMPX KEEPS OUTLINES", NULL },
     { "SMOOTH ON", "WHAT SMOOTH EDGES APPLIES TO", NULL },
     { "SHARP PIXELS", "EVEN CRISP PIXELS (WHEN SMOOTH EDGES IS OFF)", &gPortConfig.sharp },
     { "GBA COLORS", "COLORS AS ON THE GBA SCREEN", &gPortConfig.gbaColors },
+    { "HD TEXT", "DIALOGUE IN A SMOOTH FONT AT SCREEN RESOLUTION", &gPortConfig.hdText },
     { "CLOSE", NULL, NULL },
 };
 
@@ -94,8 +97,10 @@ static const Item sControlItems[] = {
 static const Item sGameItems[] = {
     { "FIELD HP DISPLAY", "SORA HP ALSO WHILE EXPLORING THE MAP", &gPortConfig.fieldHud },
     { "SAVE BANK", "2 SLOTS EACH: THE SAVE/LOAD SCREENS USE THIS BANK", NULL },
-    { "WIDE MENUS", "MENUS STRETCHED TO FILL THE WHOLE SCREEN", &gPortConfig.wideMenus },
+    { "WIDE MENUS", "BARS / STRETCHED / MARGINS FROM THE MENU ART", NULL },
     { "SKIP INTRO", "LAUNCH STRAIGHT INTO THE TITLE MENU", &gPortConfig.skipIntro },
+    { "FAST TEXT", "DIALOGUE TYPES ONE LETTER A FRAME", &gPortConfig.fastText },
+    { "SMOOTH AUDIO", "SOFTER SOUND (9 KHZ LOW-PASS FILTER)", &gPortConfig.smoothAudio },
     { "CLOSE", NULL, NULL },
 };
 
@@ -128,6 +133,9 @@ static int ItemKind(const Item* it) {
     }
     if (it == &sControlItems[1]) {
         return ITEM_HOLD;
+    }
+    if (it == &sGameItems[2]) {
+        return ITEM_WIDE;
     }
     return it == &sGameItems[1] ? ITEM_BANK : ITEM_CLOSE;
 }
@@ -162,6 +170,11 @@ static const char* ItemValue(const Item* it) {
 
         return labels[gPortConfig.unstockHold];
     }
+    case ITEM_WIDE: {
+        static const char* const labels[3] = { "BARS", "STRETCHED", "ART" };
+
+        return labels[gPortConfig.wideMenus];
+    }
     case ITEM_CLOSE:
         return "";
     }
@@ -181,6 +194,8 @@ static void ChangeItem(const Item* it, int dir) {
         gPortConfig.touchUnstock = (gPortConfig.touchUnstock + TOUCH_UNSTOCK_COUNT + dir) % TOUCH_UNSTOCK_COUNT;
     } else if (ItemKind(it) == ITEM_HOLD) {
         gPortConfig.unstockHold = (gPortConfig.unstockHold + UNSTOCK_HOLD_STEPS + dir) % UNSTOCK_HOLD_STEPS;
+    } else if (ItemKind(it) == ITEM_WIDE) {
+        gPortConfig.wideMenus = (gPortConfig.wideMenus + 3 + dir) % 3;
     } else if (ItemKind(it) == ITEM_BANK) {
         sBank = (sBank - 1 + SAVE_BANKS + dir) % SAVE_BANKS + 1;
     } else if (it->toggle != NULL) {
@@ -303,7 +318,7 @@ static void DrawMenu(int tab, int selected) {
     }
     items = TabItems(tab, &count);
     for (i = 0; i < count; i++) {
-        int y = py + 58 + i * (count > 5 ? 15 : 18);
+        int y = py + 58 + i * (count > 6 ? 13 : count > 5 ? 15 : 18);
         uint32_t col = i == selected ? COL_SELECT : COL_TEXT;
         const char* v = ItemValue(&items[i]);
 

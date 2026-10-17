@@ -3,10 +3,14 @@
  * VBlank (PortAudioPush); an audio thread resamples it to 48 kHz and feeds
  * sceAudioOut. The resampling ratio is nudged by the buffer fill level so the
  * game's 60 Hz frame clock and the audio clock never drift apart.
+ *
+ * With smooth_audio on, a 2-pole Butterworth low-pass at 9 kHz (as ReKHCoM's
+ * audio filter) softens the GBA mix's harsh highs and the resampler's images.
  */
 #include <psp2/audioout.h>
 #include <psp2/kernel/threadmgr.h>
 
+#include <math.h>
 #include <string.h>
 
 #include "port.h"
@@ -26,6 +30,36 @@ static SceUID sThread = -1;
 
 static int16_t Clamp16(int v) {
     return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+}
+
+/* Low-pass biquad (RBJ cookbook, Q = 1/sqrt(2)) over one grain, in place. */
+static void SmoothFilter(int16_t* out, int frames) {
+    static float b0, b1, b2, a1, a2;
+    static float x1[2], x2[2], y1[2], y2[2];
+    int i, c;
+
+    if (b0 == 0.0f) {
+        float w = 2.0f * 3.14159265f * 9000.0f / OUT_RATE, cs = cosf(w), al = sinf(w) / (2.0f * 0.70710678f);
+        float a0 = 1.0f + al;
+
+        b0 = (1.0f - cs) / 2.0f / a0;
+        b1 = (1.0f - cs) / a0;
+        b2 = b0;
+        a1 = -2.0f * cs / a0;
+        a2 = (1.0f - al) / a0;
+    }
+    for (i = 0; i < frames; i++) {
+        for (c = 0; c < 2; c++) {
+            float x = out[i * 2 + c];
+            float y = b0 * x + b1 * x1[c] + b2 * x2[c] - a1 * y1[c] - a2 * y2[c];
+
+            x2[c] = x1[c];
+            x1[c] = x;
+            y2[c] = y1[c];
+            y1[c] = y;
+            out[i * 2 + c] = Clamp16((int)lrintf(y));
+        }
+    }
 }
 
 void PortAudioPush(const int8_t* right, const int8_t* left, int samples, int rate) {
@@ -95,6 +129,9 @@ static int AudioThread(SceSize args, void* argp) {
             if (frac >= 0x10000) {
                 frac = 0xFFFF;
             }
+        }
+        if (gPortConfig.smoothAudio) {
+            SmoothFilter(out, OUT_GRAIN);
         }
         sceAudioOutOutput(sPort, out);
     }

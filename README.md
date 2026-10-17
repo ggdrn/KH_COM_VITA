@@ -85,7 +85,9 @@ Early and experimental (see `port/vita/VERSION`).
    (`ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then reboot). With it, the port handles
    the game's reads/writes through NULL pointers and raw GBA addresses the way the GBA does instead of
    crashing (see "How it works"). Without it the game still runs, but those spots crash. The log says
-   `fault handler: active` when it is in use.
+   `fault handler: active` when it is in use. Use a current release: older kubridge versions lack
+   functions the port needs, and the handler stays off with them. If `ux0:tai/config.txt` exists, taiHEN
+   reads it instead of `ur0:tai/config.txt`.
 4. **Copy your own ROM dump** of Kingdom Hearts: Chain of Memories to `ux0:data/khcom/rom.gba`
    (create the folder if needed; any `*.gba` file in that folder with the right checksum also works). It
    must be the unmodified cartridge dump: USA, SHA-1 `10729bd884f8fdca7a310b6d606c52e46657aa48`, or
@@ -98,7 +100,7 @@ Early and experimental (see `port/vita/VERSION`).
 | File | Purpose |
 |---|---|
 | `rom.gba` | Your ROM dump (you copy it) |
-| `config.ini` | `display=wide\|fit\|stretch`, `filter=linear\|nearest`, `swap_ab=0\|1`, and the menu's choices: `upscale=off\|scale2x\|scale3x\|mmpx`, `upscale_target=all\|sprites\|scenery`, `touch_unstock=off\|hold\|double_tap\|both`, `unstock_hold=0.5\|1\|1.5\|2`, `sharp`, `gba_colors`, `square_dodge`, `triangle_lr`, `right_stick`, `field_hud`, `wide_menus`, `skip_intro` (`0\|1`), `save_bank=1-5` |
+| `config.ini` | `display=wide\|fit\|stretch`, `filter=linear\|nearest`, `swap_ab=0\|1`, and the menu's choices: `upscale=off\|scale2x\|scale3x\|mmpx`, `upscale_target=all\|sprites\|scenery`, `touch_unstock=off\|hold\|double_tap\|both`, `unstock_hold=0.5\|1\|1.5\|2`, `sharp`, `gba_colors`, `square_dodge`, `triangle_lr`, `right_stick`, `field_hud`, `wide_menus=0\|1\|2` (bars, stretched, art), `hd_text`, `fast_text`, `smooth_audio`, `skip_intro` (`0\|1`), `save_bank=1-5` |
 | `khcom.sav` | Save data (the GBA's SRAM), save bank 1; `khcom2.sav` … `khcom5.sav` are banks 2–5. The European version uses `khcom_eu.sav` … `khcom_eu5.sav` |
 | `log.txt` | Startup trace and a status line with frame timings every second |
 | `log_prev.txt` | The previous run's log (kept when you relaunch after a crash) |

@@ -202,6 +202,7 @@ void VideoInit(void) {
     glEnable(GL_TEXTURE_2D);
 
     BuildProgram(&sSharp, sSharpMain, "sharp");
+    HdTextInit();
     PortLog("video: vitaGL ready, frame %dx%d, display mode %d", sFrameWidth, GBA_SCREEN_HEIGHT,
             gPortConfig.display);
 }
@@ -345,8 +346,9 @@ static void DrawNotice(void) {
 }
 
 void VideoPresent(void) {
-    float x0, x1, u0 = 0, u1 = 1, v1 = 1, cover = 1;
-    int w, h, slot, factor, wide;
+    static PpuGlyph glyphs[PPU_MAX_GLYPHS];
+    float x0, x1, u0 = 0, u1 = 1, cover = 1;
+    int w, h, slot, factor, wide, glyphCount;
 
     switch (gPortConfig.display) {
     case DISPLAY_FIT: {
@@ -379,6 +381,7 @@ void VideoPresent(void) {
             glBindTexture(GL_TEXTURE_2D, sTexture);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, frame);
         }
+        glyphCount = RenderFrontGlyphs(glyphs);
         RenderUnlockFront();
     }
 
@@ -388,14 +391,11 @@ void VideoPresent(void) {
         u0 = (float)(sFrameWidth - GBA_SCREEN_WIDTH) / 2 / sFrameWidth;
         u1 = 1 - u0;
     }
-    u0 *= cover;
-    u1 *= cover;
-    v1 = cover;
-
     glClear(GL_COLOR_BUFFER_BIT);
-    if (!DrawShaded(x0, x1, u0, u1, v1, w, h, slot >= 0 && factor > 1)) {
-        DrawFixed(x0, x1, u0, u1, v1, gPortConfig.filter != FILTER_NEAREST);
+    if (!DrawShaded(x0, x1, u0 * cover, u1 * cover, cover, w, h, slot >= 0 && factor > 1)) {
+        DrawFixed(x0, x1, u0 * cover, u1 * cover, cover, gPortConfig.filter != FILTER_NEAREST);
     }
+    HdTextDraw(glyphs, glyphCount, x0, x1, u0, u1, sFrameWidth);
     if (sBarProgress >= 0) {
         DrawUnstockBar(x0, x1);
     }

@@ -23,6 +23,18 @@ typedef struct PpuBgStream {
     const uint16_t* blocks[PPU_STREAM_MAX_BLOCKS];
 } PpuBgStream;
 
+/* HD text: a dialogue glyph left out of the picture (vita_hdtext.c), at its
+ * OAM position (original 240-column screen) with its colours. */
+#define PPU_MAX_GLYPHS 128
+typedef struct PpuGlyph {
+    int16_t x, y;
+    uint8_t code;  /* Windows-1252 */
+    uint8_t width; /* the pixel font's advance */
+    uint8_t alpha; /* 255 opaque */
+    uint8_t pad;
+    uint32_t face, shadow; /* RGBA8888 (shadow 0: none) */
+} PpuGlyph;
+
 /* Everything the renderer reads for one frame, captured by the game thread. */
 typedef struct PpuFrame {
     PpuBgStream streams[4];
@@ -30,6 +42,10 @@ typedef struct PpuFrame {
     int clipY0, clipY1; /* ... on these rows only (PortUiClipRows) */
     int sceneMargins; /* margins in the scene's background colour (PortModeStart) */
     int wideMenu;     /* a menu, stretched to the whole screen (PortWideMenu) */
+    int artMargins;   /* a menu screen whose margins carry on its own art (vita_render.c) */
+    int glyphCount;   /* HD text glyphs (vita_hdtext.c) */
+    PpuGlyph glyphs[PPU_MAX_GLYPHS];
+    uint8_t hdObj[128]; /* OAM slots drawn as HD text: the renderer skips them */
     uint8_t io[GBA_SCREEN_HEIGHT][PPU_LINE_IO_SIZE];
     uint8_t pltt[0x400];
     uint8_t oam[0x400];

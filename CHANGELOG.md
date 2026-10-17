@@ -8,6 +8,21 @@ Newest version first.
 
 ---
 
+## v0.08.08 — Startup fix for older kubridge, Riku save fixes, HD text
+
+### Fixed
+- Crash at startup with an older kubridge (missing `kuKernelMemProtect`).
+- Riku's files hidden from the load screen by a save header without Sora's clear.
+- Switching save banks could carry the previous bank's header and file summaries over.
+
+### New
+- **HD TEXT:** dialogue in a smooth outline font at screen resolution (off by default).
+- **WIDE MENUS = ART** (new default): menu margins continue the menu's own art; World Warp and the
+  Moogle Shop included.
+- **FAST TEXT** and **SMOOTH AUDIO** options; volume ramping and loop interpolation in the mixer.
+
+---
+
 ## v0.08.01 — Crash fixes, Riku's boss practice, staff roll music
 
 ### Fixed

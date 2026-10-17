@@ -1740,7 +1740,7 @@ index 8d1ac90a1..8c730dff3 100644
  #include "registration_data.h"
  #include "chara_api.h"
 diff --git a/src/engine.c b/src/engine.c
-index 35eb0ab23..099eba26b 100644
+index 35eb0ab23..37938b8de 100644
 --- a/src/engine.c
 +++ b/src/engine.c
 @@ -1,3 +1,4 @@
@@ -1748,7 +1748,57 @@ index 35eb0ab23..099eba26b 100644
  #include "macros.h"
  #include "engine_math.h"
  #include "fade.h"
-@@ -855,7 +856,13 @@ void UpdateSpriteOam() {
+@@ -17,6 +18,9 @@
+ #include "gba/io_reg.h"
+ #include "gba/macro.h"
+ #include "gba/oam.h"
++#ifdef PLATFORM_VITA
++#include "port.h"
++#endif
+ #include "obj.h"
+ #include <stddef.h>
+ 
+@@ -146,6 +150,9 @@ u8 DrawSpriteAllocatedTiles(s16 x, s16 y, void* c, void* obj, void* e, ObjAffine
+ 
+     w = gSpriteWork;
+     w->sortPtrs[w->entryCount] = &w->entries[w->entryCount];
++    #ifdef PLATFORM_VITA
++    PortSpriteTag(w->entryCount); /* HD text */
++    #endif
+     w->entryCount += 1;
+     return 1;
+ }
+@@ -168,6 +175,9 @@ u8 DrawSpriteFrameTiles(s16 x, s16 y, void* obj, void* e, ObjAffine* f, u16 g, u
+         p->entries[p->entryCount].priority = h;
+         p->entries[p->entryCount].sprite = ((ObjTiles*)obj)->sprite;
+         p->sortPtrs[p->entryCount] = &p->entries[p->entryCount];
++        #ifdef PLATFORM_VITA
++        PortSpriteTag(p->entryCount); /* HD text */
++        #endif
+         p->entryCount += 1;
+     }
+ 
+@@ -209,6 +219,9 @@ void DrawSpriteUnsorted(s16 a, s16 b, void* c, void* d, void* e, u16 f) {
+     p->entries[p->entryCount].priority = z;
+     p->entries[p->entryCount].sprite = c;
+     p->sortPtrs[p->entryCount] = &p->entries[p->entryCount];
++    #ifdef PLATFORM_VITA
++    PortSpriteTag(p->entryCount); /* HD text */
++    #endif
+     p->entryCount += 1;
+     p->sortLo += 1;
+ }
+@@ -233,6 +246,9 @@ void DrawSpriteUnsortedAffine(u16 a, u16 b, void* c, void* d, void* e, ObjAffine
+     p->entries[p->entryCount].priority = z;
+     p->entries[p->entryCount].sprite = c;
+     p->sortPtrs[p->entryCount] = &p->entries[p->entryCount];
++    #ifdef PLATFORM_VITA
++    PortSpriteTag(p->entryCount); /* HD text */
++    #endif
+     p->entryCount += 1;
+     p->sortLo += 1;
+ }
+@@ -855,7 +871,13 @@ void UpdateSpriteOam() {
              x += (s16)entry->x;
              y += (s16)entry->y;
  
@@ -1762,7 +1812,25 @@ index 35eb0ab23..099eba26b 100644
                  if (((ObjTiles*)entry->tiles)->allocated != 0) {
                      tileOffset += GetObjTileCount(attr0, attr1);
                  }
-@@ -954,6 +961,16 @@ u8 IsRectOutsideScreen(s16 x, s16 y, s32 a, s32 b, s32 c, s32 d) {
+@@ -879,11 +901,17 @@ void UpdateSpriteOam() {
+             oam[0] |= (entry->flags & SPRITE_FLAG_MOSAIC) << 9;
+             oam[0] |= (entry->flags & SPRITE_FLAG_BLEND) << 8;
+             oam[2] |= entry->flags & SPRITE_PRIORITY_MASK;
++#ifdef PLATFORM_VITA
++            PortOamTag(emitted, (int)(entry - gSpriteWork->entries), oam); /* HD text */
++#endif
+             oam += 4;
+             emitted++;
+         }
+     }
+ 
++#ifdef PLATFORM_VITA
++    PortOamTagsEnd(emitted);
++#endif
+     for (i = emitted; i < 128; i++) {
+         *oam = OAM_DISABLE;
+         oam += 4;
+@@ -954,6 +982,16 @@ u8 IsRectOutsideScreen(s16 x, s16 y, s32 a, s32 b, s32 c, s32 d) {
      u16 left = c;
      s16 right = d;
  
@@ -1779,7 +1847,7 @@ index 35eb0ab23..099eba26b 100644
      if (x + right < 0) {
          return 1;
      }
-@@ -961,6 +978,7 @@ u8 IsRectOutsideScreen(s16 x, s16 y, s32 a, s32 b, s32 c, s32 d) {
+@@ -961,6 +999,7 @@ u8 IsRectOutsideScreen(s16 x, s16 y, s32 a, s32 b, s32 c, s32 d) {
      if (x - (s16)left > 0xF0) {
          return 1;
      }
@@ -1788,7 +1856,7 @@ index 35eb0ab23..099eba26b 100644
      if (y + (s16)bottom < 0) {
          return 1;
 diff --git a/src/evt/event_message.c b/src/evt/event_message.c
-index d85e381ee..013eb4fb1 100644
+index d85e381ee..02208a460 100644
 --- a/src/evt/event_message.c
 +++ b/src/evt/event_message.c
 @@ -1,3 +1,7 @@
@@ -1847,7 +1915,19 @@ index d85e381ee..013eb4fb1 100644
              RedrawBgMapAt(p->bg, p->scrollX, 0);
              SetTaskUpdate(a, (TaskUpdateFunc)MsgwinOpenUpdate);
              RequestMsgfaceSlideIn(&p->face);
-@@ -7397,6 +7419,9 @@ void view_0(EventCameraWork* p, u8* arg) {
+@@ -6782,6 +6804,11 @@ void MsgwinTypeStep(MsgWinWork* p) {
+     const MessageScriptEntry* e = &p->script[p->scriptIndex];
+     u8 v;
+ 
++#ifdef PLATFORM_VITA
++    if (PortFastText()) { /* port menu: one character a frame */
++        p->charTimer = e->charDelay;
++    }
++#endif
+     if (p->charTimer >= e->charDelay) {
+         if (p->shownChars < p->charCount) {
+             p->shownChars++;
+@@ -7397,6 +7424,9 @@ void view_0(EventCameraWork* p, u8* arg) {
          p->targetX = q->x;
          p->targetY = q->y;
      }
@@ -1857,7 +1937,7 @@ index d85e381ee..013eb4fb1 100644
  
      gEventState->cameraX = p->targetX - 0x7800;
      gEventState->cameraY = p->targetY - 0x5000;
-@@ -7714,7 +7739,31 @@ void view_2() {
+@@ -7714,7 +7744,31 @@ void view_2() {
  void view_3() {
  }
  
@@ -3546,7 +3626,7 @@ index 0fd1106d4..891898f91 100644
  #include "system_state.h"
  #include "ms_charge_api.h"
 diff --git a/src/msg/msg.c b/src/msg/msg.c
-index f90f51cfd..dc976baa9 100644
+index f90f51cfd..c1009156b 100644
 --- a/src/msg/msg.c
 +++ b/src/msg/msg.c
 @@ -1,3 +1,4 @@
@@ -3554,6 +3634,134 @@ index f90f51cfd..dc976baa9 100644
  #include "msg.h"
  #include "sprites_msg.h"
  #include "malloc.h"
+@@ -17,6 +18,14 @@
+ 
+ static SpriteTextLine* sSpriteTextLines;
+ static TextGlyphSprite* sMsgGlyphSprites;
++#ifdef PLATFORM_VITA
++#include "port.h"
++#include <string.h>
++/* HD text: each laid-out glyph's character and pixel width (PORT_TEXT_TAG),
++ * handed to the sprite engine while it is drawn (port/vita/host/vita_hdtext.c). */
++static u16 sMsgGlyphCodes[128];
++static u16 sCardMsgGlyphCodes[128];
++#endif
+ static TextGlyphSprite* sCardMsgGlyphSprites;
+ #ifndef VERSION_EU
+ static BgTextLine* sBgTextLines;
+@@ -1608,6 +1617,9 @@ u8 LayoutMsgGlyphsPage(s32 x, s32 y, MsgLatinChar* s, MsgLatinChar** d) {
+                 sMsgGlyphSprites[sTextEntryCount].tiles = NULL;
+             }
+ 
++#ifdef PLATFORM_VITA
++            sMsgGlyphCodes[sTextEntryCount] = PORT_TEXT_TAG(v, sLatinGlyphWidths.widths[v]);
++#endif
+             cx += (s16)sLatinGlyphWidths.widths[v] << 8;
+ 
+             if (v != 32) {
+@@ -1739,6 +1751,9 @@ u8 LayoutMsgGlyphs(s32 x, s32 y, const MsgLatinChar* s) {
+                 sMsgGlyphSprites[sTextEntryCount].tiles = NULL;
+             }
+ 
++#ifdef PLATFORM_VITA
++            sMsgGlyphCodes[sTextEntryCount] = PORT_TEXT_TAG(v, sLatinGlyphWidths.widths[v]);
++#endif
+             cx += (s16)sLatinGlyphWidths.widths[v] << 8;
+ 
+             if (v != 32) {
+@@ -1783,6 +1798,9 @@ u8 LayoutMsgGlyphsSjis(s32 x, s32 y, const u8* s) {
+     }
+ 
+     sTextEntryCount = 0;
++#ifdef PLATFORM_VITA
++    memset(sMsgGlyphCodes, 0, sizeof(sMsgGlyphCodes));
++#endif
+ 
+     while (*s != 0) {
+         u16 v;
+@@ -1993,6 +2011,10 @@ void DrawMsgGlyphs(u8 n) {
+             s32 x = b[i].x;
+             s32 y = b[i].y;
+ 
++#ifdef PLATFORM_VITA
++            gPortTextChar = sMsgGlyphCodes[i];
++#endif
++
+             if (b[i].useAlternatePalette != 0) {
+                 if (b[i].tiles != NULL) {
+                     DrawSpriteUnsorted(x >> 8, y >> 8, gUnk_09EEB204[0], b[i].tiles, b[i].alternatePalette, 0);
+@@ -2004,6 +2026,9 @@ void DrawMsgGlyphs(u8 n) {
+             }
+         }
+     }
++#ifdef PLATFORM_VITA
++    gPortTextChar = 0;
++#endif
+ }
+ 
+ void FreeMsgGlyphSprites() {
+@@ -6395,6 +6420,9 @@ u8 LayoutCardMsgGlyphsPage(s32 x, s32 y, MsgLatinChar* s, MsgLatinChar** d) {
+                 sCardMsgGlyphSprites[sTextEntryCount].tiles = NULL;
+             }
+ 
++#ifdef PLATFORM_VITA
++            sCardMsgGlyphCodes[sTextEntryCount] = PORT_TEXT_TAG(v, sLatinGlyphWidths.widths[v]);
++#endif
+             cx += (s16)sLatinGlyphWidths.widths[v] << 8;
+ 
+             if (v != 32) {
+@@ -6445,6 +6473,9 @@ u8 LayoutCardMsgGlyphsPageSjis(s32 x, s32 y, u8* s, u8** d) {
+     }
+ 
+     sTextEntryCount = 0;
++#ifdef PLATFORM_VITA
++    memset(sCardMsgGlyphCodes, 0, sizeof(sCardMsgGlyphCodes));
++#endif
+ 
+     while (*s != 0) {
+         u16 v;
+@@ -6665,6 +6696,10 @@ void DrawCardMsgGlyphs(u8 n) {
+             s32 x = b[i].x;
+             s32 y = b[i].y;
+ 
++#ifdef PLATFORM_VITA
++            gPortTextChar = sCardMsgGlyphCodes[i];
++#endif
++
+             if (b[i].tiles != NULL) {
+                 if (b[i].useAlternatePalette == 0) {
+                     DrawSprite(x >> 8, y >> 8, gUnk_09EEB204[0], b[i].tiles, b[i].palette, NULL, 0, 0);
+@@ -6674,6 +6709,9 @@ void DrawCardMsgGlyphs(u8 n) {
+             }
+         }
+     }
++#ifdef PLATFORM_VITA
++    gPortTextChar = 0;
++#endif
+ }
+ 
+ void FreeCardMsgGlyphSprites() {
+@@ -6706,6 +6744,10 @@ void DrawMsgGlyphsWithPalette(u8 n, void* a) {
+             s32 x = b[i].x;
+             s32 y = b[i].y;
+ 
++#ifdef PLATFORM_VITA
++            gPortTextChar = sMsgGlyphCodes[i];
++#endif
++
+             if (b[i].tiles != NULL) {
+                 if (b[i].useAlternatePalette == 0) {
+                     DrawSpriteUnsorted(x >> 8, y >> 8, gUnk_09EEB204[0], b[i].tiles, a, 0);
+@@ -6716,6 +6758,9 @@ void DrawMsgGlyphsWithPalette(u8 n, void* a) {
+             }
+         }
+     }
++#ifdef PLATFORM_VITA
++    gPortTextChar = 0;
++#endif
+ }
+ 
+ u16 FormatSmallFontHex16(s16 v, u16* out) {
 diff --git a/src/pallet.c b/src/pallet.c
 index 6073c04e5..e99209aa5 100644
 --- a/src/pallet.c
@@ -3589,15 +3797,93 @@ index 754a016af..55e853a1b 100644
          case 0:
          case 1:
 diff --git a/src/save.c b/src/save.c
-index 18ab8fda5..b95b0c8a4 100644
+index 18ab8fda5..2796512e3 100644
 --- a/src/save.c
 +++ b/src/save.c
-@@ -770,3 +770,36 @@ void ReadKeysRaw() {
+@@ -770,3 +770,114 @@ void ReadKeysRaw() {
      sRawKeysPrev = sRawKeys;
      sRawKeys = keys;
  }
 +
 +#ifdef PLATFORM_VITA
++#include "game_state.h"
++#include "save_api.h"
++#include "port.h"
++
++/* A valid copy of a file's block into buf (SAVE_OK), or not. */
++static int PortReadFile(u8* base, s16 size, u8* buf) {
++    s16 i;
++
++    for (i = 0; i < SAVE_SLOTS; i++) {
++        if (SaveVerifyBlock(base + i * size, buf, buf, size) == SAVE_OK) {
++            return 1;
++        }
++    }
++    return 0;
++}
++
++/*
++ * Vita port: what the title and load screens know of the four files (their
++ * summaries, and whether Sora's story is cleared, which is what makes Riku's
++ * files appear) comes from the save header alone, and every save rewrites the
++ * header from the game's memory. A header written from memory that did not
++ * match the cartridge (another save bank's, see PortReloadSaveHeader) lost
++ * Riku's files from the load screen although they were intact. After the
++ * header is applied, the summaries are rebuilt from the valid files
++ * themselves, and valid Riku files bring back the Sora-clear flag (they can
++ * only exist after it); the next save writes all of it back to the header.
++ */
++void PortSyncSaveHeader(void) {
++    u8* buf = EwramAlloc(SAVE_FILE_LARGE_SIZE);
++    int valid[4], i;
++
++    for (i = 0; i < 4; i++) {
++        u8* base = i < 2 ? gSramFileLarge + i * (SAVE_FILE_LARGE_SIZE * 2)
++                         : SRAM_FILE_SMALL + (i - 2) * (SAVE_FILE_SMALL_SIZE * 2);
++        SaveCommon* c = (SaveCommon*)(buf + 0x1C);
++
++        valid[i] = PortReadFile(base, i < 2 ? SAVE_FILE_LARGE_SIZE : SAVE_FILE_SMALL_SIZE, buf);
++        if (valid[i]) {
++            gGameState.fileSummaries[i].floor = c->floor;
++            gGameState.fileSummaries[i].world = c->world;
++            gGameState.fileSummaries[i].level = c->progression[0x10];
++            gGameState.fileSummaries[i].playTime = c->playTime;
++        }
++    }
++    EwramFree(buf);
++    PortLog("save: header flags %s%s%s, files Sora %d%d Riku %d%d, quick save %d",
++            (gGameState.flags & GAME_FLAG_SORA_CLEAR) ? "sora-clear " : "",
++            (gGameState.flags & GAME_FLAG_RIKU_TITLE) ? "riku-title " : "",
++            (gGameState.flags & GAME_FLAG_RIKU_CLEAR) ? "riku-clear" : "", valid[0], valid[1], valid[2], valid[3],
++            SaveRepairSystem() == SAVE_OK);
++    if ((valid[2] || valid[3]) && !(gGameState.flags & GAME_FLAG_SORA_CLEAR)) {
++        gGameState.flags |= GAME_FLAG_SORA_CLEAR;
++        if (!(gGameState.flags & GAME_FLAG_RIKU_CLEAR)) {
++            gGameState.flags |= GAME_FLAG_RIKU_TITLE;
++        }
++        PortLog("save: Riku's files were hidden by the header: Sora-clear flag restored");
++    }
++}
++
++/*
++ * Vita port: another save bank was swapped into SRAM (vita_main.c), maybe in
++ * the middle of a game. The header's flags and summaries in memory were the
++ * old bank's; left there, the next save would write them into this bank's
++ * header. They are replaced with this bank's (the language stays as it is).
++ */
++void PortReloadSaveHeader(void) {
++#ifdef VERSION_EU
++    u32 language = gLanguage;
++#endif
++
++    gGameState.flags &= ~GAME_FLAGS_HEADER;
++    SaveLoadHeader();
++    PortSyncSaveHeader();
++#ifdef VERSION_EU
++    gLanguage = language;
++#endif
++}
++
 +/*
 + * Vita port: another save bank was loaded into SRAM (vita_main.c). Check and
 + * repair it the way the game does at boot (mode_copyright1.c), so a new,
@@ -3638,6 +3924,30 @@ index 23cff8867..dbf047484 100644
  #include "macros.h"
  #include "mode_sio_dbg.h"
  #include "mode_chkobj_assets.h"
+diff --git a/src/sprite.c b/src/sprite.c
+index 21d77e270..e9308fb75 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -10,6 +10,9 @@
+ #include "gba/macro.h"
+ #include "obj.h"
+ #include "types.h"
++#ifdef PLATFORM_VITA
++#include "port.h"
++#endif
+ 
+ static const u8 sSpriteHeapName[8] = "SPRITE";
+ 
+@@ -163,6 +166,9 @@ u8 DrawSpriteSharedTiles(s16 x, s16 y, void* c, void* obj, void* e, ObjAffine* f
+         p->entries[p->entryCount].priority = h;
+         p->entries[p->entryCount].sprite = c;
+         p->sortPtrs[p->entryCount] = &p->entries[p->entryCount];
++        #ifdef PLATFORM_VITA
++        PortSpriteTag(p->entryCount); /* HD text */
++        #endif
+         p->entryCount += 1;
+         return 1;
+     }
 diff --git a/src/sroll/mode_staffroll.c b/src/sroll/mode_staffroll.c
 index 1368ac8ee..840a80ea4 100644
 --- a/src/sroll/mode_staffroll.c
@@ -3813,7 +4123,7 @@ index 3f13939cf..a207fea8b 100644
          if (gCopyright1Timer != 0) {
              if (--gCopyright1Timer == 0) {
 diff --git a/src/title/mode_title.c b/src/title/mode_title.c
-index f9edd9baf..372dd3be3 100644
+index f9edd9baf..03f1ac10c 100644
 --- a/src/title/mode_title.c
 +++ b/src/title/mode_title.c
 @@ -1,3 +1,4 @@
@@ -3821,7 +4131,7 @@ index f9edd9baf..372dd3be3 100644
  #include "macros.h"
  #include "registration_data.h"
  #include "title_api.h"
-@@ -43,6 +44,14 @@ static s16 sTitleMenuChoice;
+@@ -43,6 +44,18 @@ static s16 sTitleMenuChoice;
  static u8* sTitlePaletteBuffer;
  static u16 sTitleBlendStep;
  static u8 sTitleCancelled;
@@ -3833,10 +4143,24 @@ index f9edd9baf..372dd3be3 100644
 +#else
 +#define TITLE_AUTO_START 0
 +#endif
++
++#ifdef PLATFORM_VITA
++#include "port.h"
++#endif
  
  void TitleCopyToPaletteBuffer(u16 a, void* b, u16 c) {
      RequestDma3Copy(b, sTitlePaletteBuffer + a * 32, c);
-@@ -309,10 +318,13 @@ void mode_title_1() {
+@@ -145,6 +158,9 @@ void mode_title_0() {
+     sTitleCancelled = 0;
+     ResetGameState();
+     SaveLoadHeader();
++#ifdef PLATFORM_VITA
++    PortSyncSaveHeader();
++#endif
+     InitMapCardInventory();
+     ResetSelectedMapCard();
+     sTitleMenuChoice = 0;
+@@ -309,10 +325,13 @@ void mode_title_1() {
              break;
          }
  
@@ -3851,7 +4175,7 @@ index f9edd9baf..372dd3be3 100644
          m4aSongNumStart(SONG_SYS_KETTEI);
  
          if (SaveRepairSystem() == SAVE_OK) {
-@@ -408,7 +420,7 @@ void mode_title_1() {
+@@ -408,7 +427,7 @@ void mode_title_1() {
      TaskPoolDraw(&sTitleTaskPool);
      BackdropFadeUpdate();
  

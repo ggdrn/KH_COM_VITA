@@ -62,6 +62,17 @@ void PortBgPanelMap(int bg, const void* map);
 /* Skip the logos and the title's intro at launch, straight to the title menu
  * (port menu option). */
 int PortSkipIntro(void);
+/* Dialogue types one character a frame (port menu option; src/evt/event_message.c). */
+int PortFastText(void);
+/* HD text (port/vita/host/vita_hdtext.c). A glyph's tag is its character and
+ * the pixel font's advance; 0 is not text. msg.c sets gPortTextChar while it
+ * draws a glyph, the sprite engine (engine.c) tags the sprite entries and the
+ * OAM slots made from them. */
+#define PORT_TEXT_TAG(code, width) ((uint16_t)((code) | ((width) << 8)))
+extern int gPortTextChar;
+void PortSpriteTag(int entry);
+void PortOamTag(int slot, int entry, const uint16_t* oam);
+void PortOamTagsEnd(int emitted);
 /* A 240-pixel UI screen is open (+1) or closed (-1): while any is open the
  * widescreen margins are black bars and sprites stay inside the original 240
  * columns, as the UI moves things out of view by placing them off screen. */
@@ -113,6 +124,10 @@ extern uint8_t gPortDodgePressed;
 void PortSramWritten(void);
 /* Game side (src/save.c): checks and repairs SRAM after a save bank swap. */
 void PortCheckSaveBank(void);
+/* src/save.c: the header's flags and file summaries in memory made to match
+ * the files in SRAM (title), or reloaded from a newly swapped-in bank. */
+void PortSyncSaveHeader(void);
+void PortReloadSaveHeader(void);
 /* Boss practice (port/vita/game/boss_practice.c), for the port menu: the
  * bosses of Sora's story, each with whether this file got past it. */
 enum { PORT_BOSS_OK, PORT_BOSS_NOT_FIELD, PORT_BOSS_RIKU };

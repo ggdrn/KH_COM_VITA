@@ -491,7 +491,9 @@ def main():
         # (rommap_<v>.bin).
         extra = [f"-a {o}={p.relative_to('port/vita')}" for p, o in us["sce"]]
         extra.append(f"-a {us['rommap']}=rommap.bin")
-        implicit = [o for _p, o in us["sce"]] + [us["rommap"]]
+        # HD text's font (port/vita/host/vita_hdtext.c).
+        extra.append("-a port/vita/assets/KHMenu.otf=font/KHMenu.otf")
+        implicit = [o for _p, o in us["sce"]] + [us["rommap"], "port/vita/assets/KHMenu.otf"]
         for v in versions:
             if v != "us":
                 extra += [f"-a {parts[v]['eboot']}=eboot_{v}.self", f"-a {parts[v]['rommap']}=rommap_{v}.bin"]

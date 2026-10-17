@@ -101,6 +101,8 @@ static UpscaleFn UpscalerFor(int mode) {
 static int sShown[2] = { -1, -1 };      /* slots of the last two presented frames */
 static int sTarget;                     /* slot being written */
 static int sWideFrame[2];               /* sRgba[i] is a menu, to stretch */
+static PpuGlyph sFrontGlyphs[2][PPU_MAX_GLYPHS]; /* sRgba[i]'s HD text */
+static int sGlyphCount[2];
 static volatile int sPhase;             /* what the slice thread does next: 0 render, 1 scale */
 static int sNextLine;                   /* next chunk to take, drawing or enlarging (atomic) */
 static int sWidth;
@@ -155,6 +157,146 @@ static void SceneMargins(uint32_t* px) {
         }
         for (x = xoff + GBA_SCREEN_WIDTH; x < sWidth; x++) {
             row[x] = right;
+        }
+    }
+}
+
+/*
+ * Menu screens (wide_menus=2): the margins carry on the screen's own art,
+ * line by line and side by side, in GBA pixels of the finished picture (so
+ * they follow its fades and blending; after ReKHCoM's side margins):
+ * - the header band (rows 0-15, the sliding title is a sprite) goes on to
+ *   the screen's edge when it repeats, as the title's own lines do;
+ * - elsewhere sprites (cursors, badges, labels: the renderer's per-pixel
+ *   mask) are never copied. When the 16 or 32 columns at the picture's edge
+ *   repeat (stipple, checkerboards, bars, notebook lines), the pattern goes
+ *   on at its own phase;
+ * - any other line starts with the picture's own colour at its edge and
+ *   blends, one step per GBA column, into the side's dominant colour, so
+ *   panels and pictures cut at the edge fade out instead of leaving blocks or
+ *   streaks. (An ordered dither, as ReKHCoM's, showed as grain at the Vita's
+ *   3.4x scale.)
+ */
+#define ART_BAND 16
+#define ART_HEADER_ROWS 16
+
+/* The band's period (16 or 32) when its pixels repeat (background pixels
+ * only, unless mask is NULL), else 0; dir is +1 going into the picture from
+ * a left edge at x, -1 from a right one. */
+static int BandPeriod(const uint32_t* row, const uint8_t* mask, int x, int dir) {
+    int p, i;
+
+    for (p = ART_BAND; p <= ART_BAND * 2; p *= 2) {
+        int valid = 0, same = 1;
+
+        for (i = 0; i < p && same; i++) {
+            int a = x + dir * i, b = a + dir * p;
+
+            if (mask != NULL && (mask[a] || mask[b])) {
+                continue;
+            }
+            valid++;
+            same = row[a] == row[b];
+        }
+        if (same && valid >= p * 3 / 4) {
+            return p;
+        }
+    }
+    return 0;
+}
+
+/* The most common background colour of the band along the whole side. */
+static uint32_t SideColour(const uint32_t* px, const uint8_t* mask, int x, int dir) {
+    uint32_t colours[32];
+    int counts[32], n = 0, best = -1, y, i, k;
+
+    for (y = ART_HEADER_ROWS; y < GBA_SCREEN_HEIGHT; y++) {
+        for (i = 0; i < ART_BAND; i += 2) {
+            int at = y * sWidth + x + dir * i;
+            uint32_t c = px[at];
+
+            if (mask[at]) {
+                continue;
+            }
+            for (k = 0; k < n && colours[k] != c; k++) {
+            }
+            if (k == n) {
+                if (n == 32) {
+                    continue;
+                }
+                colours[n] = c;
+                counts[n++] = 0;
+            }
+            counts[k]++;
+        }
+    }
+    for (k = 0; k < n; k++) {
+        if (best < 0 || counts[k] > counts[best]) {
+            best = k;
+        }
+    }
+    return best >= 0 ? colours[best] : 0xFF000000;
+}
+
+/* a + (b - a) * t / 256, per channel of RGBA8888. */
+static uint32_t Mix(uint32_t a, uint32_t b, int t) {
+    uint32_t rb = ((a & 0x00FF00FF) * (256 - t) + (b & 0x00FF00FF) * t) >> 8;
+    uint32_t g = ((a & 0x0000FF00) * (256 - t) + (b & 0x0000FF00) * t) >> 8;
+
+    return 0xFF000000 | (rb & 0x00FF00FF) | (g & 0x0000FF00);
+}
+
+static void ArtMargins(uint32_t* px, const uint8_t* mask) {
+    int xoff = (sWidth - GBA_SCREEN_WIDTH) / 2;
+    int side;
+
+    if (xoff <= 0) {
+        return;
+    }
+    for (side = 0; side < 2; side++) {
+        /* The edge column and the direction into the picture from it. */
+        int edge = side ? xoff + GBA_SCREEN_WIDTH - 1 : xoff, dir = side ? -1 : 1;
+        int x0 = side ? xoff + GBA_SCREEN_WIDTH : 0, x1 = side ? sWidth : xoff;
+        uint32_t base = SideColour(px, mask, edge, dir);
+        int y, x, i;
+
+        for (y = 0; y < GBA_SCREEN_HEIGHT; y++) {
+            uint32_t* row = px + y * sWidth;
+            const uint8_t* m = mask + y * sWidth;
+            int header = y < ART_HEADER_ROWS;
+            int p = BandPeriod(row, header ? NULL : m, edge, dir);
+            uint32_t near = base;
+
+            if (!p) {
+                /* The picture's background colour nearest its edge. */
+                for (i = 0; i < ART_BAND; i++) {
+                    if (header || !m[edge + dir * i]) {
+                        near = row[edge + dir * i];
+                        break;
+                    }
+                }
+            }
+            for (x = x0; x < x1; x++) {
+                int d = dir > 0 ? edge - 1 - x : x - edge - 1; /* 0 next to the picture */
+                uint32_t c;
+
+                if (p) {
+                    /* The picture column at the same phase, inside the band;
+                     * one period further in where a sprite covers it. */
+                    int src = edge + dir * (p - 1 - (d % p));
+
+                    c = base;
+                    if (header || !m[src]) {
+                        c = row[src];
+                    } else if (!m[src + dir * p]) {
+                        c = row[src + dir * p];
+                    }
+                } else {
+                    /* Blend into the side's colour over the margin. */
+                    c = Mix(near, base, (d + 1) * 256 / xoff);
+                }
+                row[x] = c;
+            }
         }
     }
 }
@@ -310,8 +452,12 @@ static int RenderThread(SceSize args, void* argp) {
 
         if (frame->sceneMargins && sWidth > GBA_SCREEN_WIDTH) {
             SceneMargins(sRgba[sBack]);
+        } else if (frame->artMargins) {
+            ArtMargins(sRgba[sBack], sMask[sBack]);
         }
         sWideFrame[sBack] = frame->wideMenu;
+        sGlyphCount[sBack] = frame->glyphCount;
+        memcpy(sFrontGlyphs[sBack], frame->glyphs, frame->glyphCount * sizeof(PpuGlyph));
 
         /* The upscalers read lines beyond their part, so they start once the
          * whole frame is drawn; the three threads share it in chunks. */
@@ -412,6 +558,7 @@ static int sUiOverlays;
 static int sSceneMargins;
 static int sWideMenus;  /* field menus open (PortWideMenu) */
 static int sWideMode;   /* the current mode is a menu screen */
+static int sArtMode;    /* ... one whose margins can carry on its art (wide_menus=2) */
 
 void PortWideMenu(int delta) {
     sWideMenus += delta;
@@ -426,11 +573,14 @@ void PortModeStart(const char* name) {
     static const char* const sMenus[] = { "mode_status",      "Mode_Deck",         "Mode_MenuLoad",
                                           "mode_allmap",      "mode_mapinspect",   "mode_worldinspect",
                                           "mode_jiminy" };
+    /* Other menu screens that keep the 240 columns: art margins only. */
+    static const char* const sArtOnly[] = { "mode_ms_top", "mode_ms_shop", "mode_ms_charge", "mode_worldwarp" };
     unsigned i;
 
     sSceneMargins = 0;
     sClipY0 = sClipY1 = 0;
     sWideMode = 0;
+    sArtMode = 0;
     sWideMenus = 0;
     for (i = 0; i < 4; i++) {
         sStreams[i].keepMargins = 0;
@@ -441,6 +591,10 @@ void PortModeStart(const char* name) {
     }
     for (i = 0; name != NULL && i < sizeof(sMenus) / sizeof(sMenus[0]); i++) {
         sWideMode |= !strcmp(name, sMenus[i]);
+    }
+    sArtMode = sWideMode;
+    for (i = 0; name != NULL && i < sizeof(sArtOnly) / sizeof(sArtOnly[0]); i++) {
+        sArtMode |= !strcmp(name, sArtOnly[i]);
     }
 }
 
@@ -524,10 +678,14 @@ void PortCaptureSubmit(void) {
     f->clipY0 = sClipY0;
     f->clipY1 = sClipY1;
     f->sceneMargins = sSceneMargins;
-    f->wideMenu = (sWideMenus > 0 || sWideMode) && gPortConfig.wideMenus;
+    /* wide_menus: 0 bars, 1 stretched, 2 art margins (event scenes with a
+     * 240-column background are stretched with either). */
+    f->wideMenu = gPortConfig.wideMenus != 0 && (sWideMenus > 0 || (sWideMode && gPortConfig.wideMenus == 1));
+    f->artMargins = gPortConfig.wideMenus == 2 && sArtMode && !f->wideMenu && sUiOverlays == 0;
     memcpy(f->pltt, gGbaPltt, sizeof(f->pltt));
     memcpy(f->oam, gGbaOam, sizeof(f->oam));
     memcpy(f->vram, gGbaVram, sizeof(f->vram));
+    HdTextCapture(f, sWidth);
 
     /*
      * A frame made of exactly the same input as the last one (every line's
@@ -559,9 +717,12 @@ void PortCaptureSubmit(void) {
     sScaleFrame = sSlotData[0] != NULL; /* with the upscaler off: Copy1xRows */
     sBack = sFront ^ 1;
     PpuSetOutput(sRgba[sBack], sWidth, sWidth);
-    /* The sprite mask is only needed to smooth sprites or scenery alone. */
-    PpuSetMask(gPortConfig.upscale != UPSCALE_OFF && gPortConfig.upscaleTarget != UPSCALE_TARGET_ALL ? sMask[sBack]
-                                                                                                     : NULL);
+    /* The sprite mask is needed to smooth sprites or scenery alone, and for
+     * the art margins to leave sprites out. */
+    PpuSetMask((gPortConfig.upscale != UPSCALE_OFF && gPortConfig.upscaleTarget != UPSCALE_TARGET_ALL) ||
+                       sFrames[sPending].artMargins
+                   ? sMask[sBack]
+                   : NULL);
     PpuPrepareFrame(&sFrames[sPending]);
     sNextLine = 0;
     sceKernelSignalSema(sWorkSema[0], 1);
@@ -601,6 +762,13 @@ const uint32_t* RenderLockFront(int* slot, int* factor, int* wide) {
         sShown[0] = *slot;
     }
     return sRgba[sFront];
+}
+
+int RenderFrontGlyphs(PpuGlyph* out) {
+    int n = sGlyphCount[sFront];
+
+    memcpy(out, sFrontGlyphs[sFront], n * sizeof(PpuGlyph));
+    return n;
 }
 
 void RenderUnlockFront(void) {

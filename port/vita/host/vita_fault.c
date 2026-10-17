@@ -390,10 +390,41 @@ static void FaultHandler(KuExceptionContext* c) {
     kuKernelReleaseExceptionHandler(KU_EXCEPTION_DATA_ABORT);
 }
 
+/*
+ * kubridge is linked with weak stubs. Without the plugin a stub keeps its
+ * placeholder (mvn r0, #0; bx lr: returns -1), but an older kubridge that
+ * lacks one of these functions gets the stub patched into a jump to address 0
+ * (v0.08.01 crashed at startup that way calling kuKernelMemProtect).
+ */
+#define STUB_PLACEHOLDER 0xE3E00000u
+
+static int KuImportResolved(const char* name, void* fn) {
+    const uint32_t* w = (const uint32_t*)((uintptr_t)fn & ~1u);
+    int ok = 1;
+
+    if (w[0] == STUB_PLACEHOLDER) {
+        ok = 0;
+    } else if ((w[0] & 0xFFF0F000u) == 0xE300C000u && (w[1] & 0xFFF0F000u) == 0xE340C000u) {
+        /* movw/movt r12; bx r12 */
+        ok = ((w[0] & 0xF0FFFu) | (w[1] & 0xF0FFFu)) != 0;
+    }
+    PortLog("kubridge: %s %s (stub %08X %08X %08X)", name, ok ? "found" : "missing", (unsigned)w[0],
+            (unsigned)w[1], (unsigned)w[2]);
+    return ok;
+}
+
 void FaultInit(void) {
     KuExceptionHandlerOpt opt;
     int ret;
     SceUID block;
+    int canProtect = KuImportResolved("kuKernelMemProtect", (void*)kuKernelMemProtect);
+    int canHandle = KuImportResolved("kuKernelRegisterExceptionHandler", (void*)kuKernelRegisterExceptionHandler) &&
+                    KuImportResolved("kuKernelReleaseExceptionHandler", (void*)kuKernelReleaseExceptionHandler);
+
+    if (!canHandle) {
+        PortLog("fault handler: unavailable; install a current kubridge for GBA-style NULL accesses");
+        return;
+    }
 
     block = sceKernelAllocMemBlock("khcom_nullpage", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, NULL_PAGE_BLOCK_SIZE, NULL);
     if (block >= 0 && sceKernelGetMemBlockBase(block, (void**)&sNullPage) >= 0) {
@@ -405,7 +436,7 @@ void FaultInit(void) {
         }
         memset(blockBase, 0, NULL_PAGE_BLOCK_SIZE);
         sNullPage = (uint8_t*)page;
-        ret = kuKernelMemProtect(blockBase, NULL_PAGE_BLOCK_SIZE, KU_PROT_READ);
+        ret = canProtect ? kuKernelMemProtect(blockBase, NULL_PAGE_BLOCK_SIZE, KU_PROT_READ) : -1;
         if (ret < 0) {
             PortLog("fault handler: null page stays writable (%08X)", ret);
         }
