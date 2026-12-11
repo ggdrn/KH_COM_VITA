@@ -1288,6 +1288,61 @@ index 3cd360308..e583cbea9 100644
  }
  
  void DispatchEnemyCardCommand(CardDisplayWork* p, void* a) {
+diff --git a/src/card/card_friend_card.c b/src/card/card_friend_card.c
+index e5bda3236..05f837d9c 100644
+--- a/src/card/card_friend_card.c
++++ b/src/card/card_friend_card.c
+@@ -855,7 +855,7 @@ void StockNameSora_0(StockNameWork* w, const s32* src) {
+ }
+ 
+ u8 StockNameSora_1(StockNameWork* w) {
+-#ifdef VERSION_EU
++#if defined(VERSION_EU) && !defined(PLATFORM_VITA)
+     void** t = (void**)LANGSTR(gStockNameSprites[w->stockNames[w->stockNameIndex]].sprites);
+     void* u = LANGSTR(gStockNameSprites[w->stockNames[w->stockNameIndex]].tiles);
+ #endif
+@@ -878,7 +878,16 @@ u8 StockNameSora_1(StockNameWork* w) {
+         }
+ 
+ #ifdef VERSION_EU
++#ifdef PLATFORM_VITA
++        // Fixed names leave stockNames uninitialized. Resolve only the selected cycling entry.
++        const SpriteFrameResourceDef* name = &gStockNameSprites[w->stockNames[w->stockNameIndex]];
++        void** t = (void**)LANGSTR(name->sprites);
++        void* u = LANGSTR(name->tiles);
++
++        UpdateSpriteFrameTiles(w->tiles, t[name->spriteIndex], u);
++#else
+         UpdateSpriteFrameTiles(w->tiles, t[gStockNameSprites[w->stockNames[w->stockNameIndex]].spriteIndex], u);
++#endif
+ #else
+         UpdateSpriteFrameTiles(w->tiles, gStockNameSprites[w->stockNames[w->stockNameIndex]].sprites[gStockNameSprites[w->stockNames[w->stockNameIndex]].spriteIndex], gStockNameSprites[w->stockNames[w->stockNameIndex]].tiles);
+ #endif
+@@ -957,7 +966,7 @@ void StockNameRiku_0(StockNameWork* w, const s32* src) {
+ }
+ 
+ u8 StockNameRiku_1(StockNameWork* w) {
+-#ifdef VERSION_EU
++#if defined(VERSION_EU) && !defined(PLATFORM_VITA)
+     void** t = (void**)LANGSTR(gStockNameSprites[w->stockNames[w->stockNameIndex]].sprites);
+     void* u = LANGSTR(gStockNameSprites[w->stockNames[w->stockNameIndex]].tiles);
+ #endif
+@@ -980,7 +989,15 @@ u8 StockNameRiku_1(StockNameWork* w) {
+         }
+ 
+ #ifdef VERSION_EU
++#ifdef PLATFORM_VITA
++        const SpriteFrameResourceDef* name = &gStockNameSprites[w->stockNames[w->stockNameIndex]];
++        void** t = (void**)LANGSTR(name->sprites);
++        void* u = LANGSTR(name->tiles);
++
++        UpdateSpriteFrameTiles(w->tiles, t[name->spriteIndex], u);
++#else
+         UpdateSpriteFrameTiles(w->tiles, t[gStockNameSprites[w->stockNames[w->stockNameIndex]].spriteIndex], u);
++#endif
+ #else
+         UpdateSpriteFrameTiles(w->tiles, gStockNameSprites[w->stockNames[w->stockNameIndex]].sprites[gStockNameSprites[w->stockNames[w->stockNameIndex]].spriteIndex], gStockNameSprites[w->stockNames[w->stockNameIndex]].tiles);
+ #endif
 diff --git a/src/card/card_level_up.c b/src/card/card_level_up.c
 index e33bde484..04fe9704c 100644
 --- a/src/card/card_level_up.c
@@ -2479,6 +2534,35 @@ index 69228f117..919bb4247 100644
      if (gVBlankHandlerOverride != NULL) {
          gVBlankHandlerOverride();
          return;
+diff --git a/src/map/fld.c b/src/map/fld.c
+index b8edc8ca1..8dea00540 100644
+--- a/src/map/fld.c
++++ b/src/map/fld.c
+@@ -1553,6 +1553,12 @@ u8 task_fld_sora_1(FldWork* work, void* task) {
+                 }
+             }
+ 
++#ifdef PLATFORM_VITA
++            // Stay on the jump pad during the normal jump's windup.
++            if (gMapRoomState->jumpGmkHeight != 0 && (GetKeysPressed() & B_BUTTON)) {
++                act->speed = 0;
++            }
++#endif
+             act->fieldPosition.x += gSineTable[act->angle] * act->speed >> 8;
+             act->fieldPosition.y += -gSineTable[act->angle + 64] * act->speed >> 8;
+ 
+@@ -3258,6 +3264,11 @@ u8 task_fld_riku_1(FldWork* work, void* task) {
+                 }
+             }
+ 
++#ifdef PLATFORM_VITA
++            if (gMapRoomState->jumpGmkHeight != 0 && (GetKeysPressed() & B_BUTTON)) {
++                act->speed = 0;
++            }
++#endif
+             act->fieldPosition.x += gSineTable[act->angle] * act->speed >> 8;
+             act->fieldPosition.y += -gSineTable[act->angle + 64] * act->speed >> 8;
+ 
 diff --git a/src/map/map.c b/src/map/map.c
 index 2f82fd226..a7ad692b3 100644
 --- a/src/map/map.c
@@ -3626,7 +3710,7 @@ index 0fd1106d4..891898f91 100644
  #include "system_state.h"
  #include "ms_charge_api.h"
 diff --git a/src/msg/msg.c b/src/msg/msg.c
-index f90f51cfd..c1009156b 100644
+index f90f51cfd..f41663975 100644
 --- a/src/msg/msg.c
 +++ b/src/msg/msg.c
 @@ -1,3 +1,4 @@
@@ -3684,7 +3768,7 @@ index f90f51cfd..c1009156b 100644
              s32 y = b[i].y;
  
 +#ifdef PLATFORM_VITA
-+            gPortTextChar = sMsgGlyphCodes[i];
++            gPortTextChar = sMsgGlyphCodes[i] | (b[i].useAlternatePalette ? PORT_TEXT_HIGHLIGHT : 0);
 +#endif
 +
              if (b[i].useAlternatePalette != 0) {
@@ -3725,7 +3809,7 @@ index f90f51cfd..c1009156b 100644
              s32 y = b[i].y;
  
 +#ifdef PLATFORM_VITA
-+            gPortTextChar = sCardMsgGlyphCodes[i];
++            gPortTextChar = sCardMsgGlyphCodes[i] | (b[i].useAlternatePalette ? PORT_TEXT_HIGHLIGHT : 0);
 +#endif
 +
              if (b[i].tiles != NULL) {
@@ -3746,7 +3830,7 @@ index f90f51cfd..c1009156b 100644
              s32 y = b[i].y;
  
 +#ifdef PLATFORM_VITA
-+            gPortTextChar = sMsgGlyphCodes[i];
++            gPortTextChar = sMsgGlyphCodes[i] | (b[i].useAlternatePalette ? PORT_TEXT_HIGHLIGHT : 0);
 +#endif
 +
              if (b[i].tiles != NULL) {

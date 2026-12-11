@@ -37,7 +37,9 @@
 #define BASELINE_ROW 11
 #define GAME_SPACE 3 /* the pixel font's space advance (msg.c) */
 #define ATLAS_W 1024
-#define ATLAS_H 512
+#define ATLAS_LAYER_H 512
+#define ATLAS_H (ATLAS_LAYER_H * 2)
+#define OUTLINE_RADIUS 2
 
 typedef struct {
     float u0, v0, u1, v1;
@@ -141,8 +143,7 @@ void HdTextCapture(PpuFrame* f, int width) {
     for (i = 0; i < 128; i++) {
         const uint16_t* oam = (const uint16_t*)&f->oam[i * 8];
         uint16_t a0 = oam[0], a1 = oam[1], a2 = oam[2];
-        int counts[16] = { 0 }, face = 0, shadow = 0;
-        int x, y, line, tile, pal, map1d, tx, ty, bright = 0, evy = 0, alpha = 255;
+        int x, y, line, pal, face, bright = 0, evy = 0, alpha = 255;
         const uint8_t* io;
         uint16_t bldcnt;
         PpuGlyph* g;
@@ -175,32 +176,10 @@ void HdTextCapture(PpuFrame* f, int width) {
             continue;
         }
 
-        /* Face and shadow: the two most used colours of the glyph's pixels. */
-        tile = a2 & 0x3FF;
+        /* Entry 1 is the highlight color. Entry 3 carries the palette's white,
+         * including software fades, even in palettes with a dark pixel font. */
         pal = a2 >> 12;
-        map1d = (io[0] >> 6) & 1;
-        for (ty = 0; ty < 16; ty++) {
-            for (tx = 0; tx < 16; tx++) {
-                int t = tile + (ty >> 3) * (map1d ? 2 : 32) + (tx >> 3);
-                uint8_t b = f->vram[0x10000 + ((t * 32 + (ty & 7) * 4 + ((tx & 7) >> 1)) & 0x7FFF)];
-
-                counts[(tx & 1) ? b >> 4 : b & 15]++;
-            }
-        }
-        for (tx = 1; tx < 16; tx++) {
-            if (counts[tx] == 0) {
-                continue;
-            }
-            if (face == 0 || counts[tx] > counts[face]) {
-                shadow = face;
-                face = tx;
-            } else if (shadow == 0 || counts[tx] > counts[shadow]) {
-                shadow = tx;
-            }
-        }
-        if (face == 0) {
-            continue;
-        }
+        face = (sOamTag[i] & PORT_TEXT_HIGHLIGHT) ? 1 : 3;
 
         bldcnt = *(const uint16_t*)&io[0x50];
         if (bldcnt & 0x10) {
@@ -226,10 +205,10 @@ void HdTextCapture(PpuFrame* f, int width) {
         g->x = (int16_t)x;
         g->y = (int16_t)y;
         g->code = (uint8_t)(sOamTag[i] & 0xFF);
-        g->width = (uint8_t)(sOamTag[i] >> 8);
+        g->width = (uint8_t)((sOamTag[i] & ~PORT_TEXT_HIGHLIGHT) >> 8);
         g->alpha = (uint8_t)alpha;
         g->face = Rgba(*(const uint16_t*)&f->pltt[0x200 + (pal * 16 + face) * 2], bright, evy);
-        g->shadow = shadow ? Rgba(*(const uint16_t*)&f->pltt[0x200 + (pal * 16 + shadow) * 2], bright, evy) : 0;
+        g->outline = Rgba(0, bright, evy);
     }
 }
 
@@ -265,6 +244,32 @@ static uint8_t* ReadFile(const char* path, int* size) {
     return data;
 }
 
+static void AddGlyphToAtlas(uint8_t* atlas, int x, int y, const uint8_t* bitmap, int w, int h) {
+    int row, col, dx, dy;
+
+    for (row = 0; row < h; row++) {
+        for (col = 0; col < w; col++) {
+            uint8_t coverage = bitmap[row * w + col];
+            int pixel = (y + row) * ATLAS_W + x + col;
+
+            atlas[pixel * 4 + 3] = coverage;
+            if (coverage == 0) {
+                continue;
+            }
+            for (dy = -OUTLINE_RADIUS; dy <= OUTLINE_RADIUS; dy++) {
+                for (dx = -OUTLINE_RADIUS; dx <= OUTLINE_RADIUS; dx++) {
+                    int outline = pixel + (ATLAS_LAYER_H + dy) * ATLAS_W + dx;
+                    uint8_t* alpha = &atlas[outline * 4 + 3];
+
+                    if (dx * dx + dy * dy <= OUTLINE_RADIUS * OUTLINE_RADIUS && *alpha < coverage) {
+                        *alpha = coverage;
+                    }
+                }
+            }
+        }
+    }
+}
+
 void HdTextInit(void) {
     static const char* const paths[] = { "app0:font/KHMenu.otf", "ux0:data/khcom/KHMenu.otf" };
     stbtt_fontinfo font;
@@ -281,10 +286,14 @@ void HdTextInit(void) {
         free(file);
         return;
     }
-    atlas = calloc(ATLAS_W * ATLAS_H, 4);
+    atlas = malloc(ATLAS_W * ATLAS_H * 4);
     if (atlas == NULL) {
         free(file);
         return;
+    }
+    for (i = 0; i < ATLAS_W * ATLAS_H; i++) {
+        atlas[i * 4] = atlas[i * 4 + 1] = atlas[i * 4 + 2] = 255;
+        atlas[i * 4 + 3] = 0;
     }
     /* Capitals as tall on screen as the pixel font's: 7 GBA pixels. */
     sFontScale = (float)544 / GBA_SCREEN_HEIGHT;
@@ -296,7 +305,7 @@ void HdTextInit(void) {
     sSpace = adv * scale;
 
     for (i = 0x21; i < 0x100; i++) {
-        int cp = Codepoint(i), w = 0, h = 0, gx = 0, gy = 0, row, col;
+        int cp = Codepoint(i), w = 0, h = 0, gx = 0, gy = 0, paddedW, paddedH;
         unsigned char* bm;
         HdGlyph* g = &sGlyphs[i];
 
@@ -304,38 +313,36 @@ void HdTextInit(void) {
             continue;
         }
         bm = stbtt_GetCodepointBitmap(&font, scale, scale, cp, &w, &h, &gx, &gy);
-        if (penX + w + 1 > ATLAS_W) {
+        if (bm == NULL) {
+            continue;
+        }
+        paddedW = w + 2 * OUTLINE_RADIUS;
+        paddedH = h + 2 * OUTLINE_RADIUS;
+        if (penX + paddedW + 1 > ATLAS_W) {
             penX = 1;
             penY += rowH + 1;
             rowH = 0;
         }
-        if (penY + h + 1 > ATLAS_H) {
+        if (penY + paddedH + 1 > ATLAS_LAYER_H) {
             stbtt_FreeBitmap(bm, NULL);
             break;
         }
-        for (row = 0; row < h; row++) {
-            for (col = 0; col < w; col++) {
-                uint8_t* p = &atlas[((penY + row) * ATLAS_W + penX + col) * 4];
-
-                p[0] = p[1] = p[2] = 255;
-                p[3] = bm[row * w + col];
-            }
-        }
+        AddGlyphToAtlas(atlas, penX + OUTLINE_RADIUS, penY + OUTLINE_RADIUS, bm, w, h);
         stbtt_FreeBitmap(bm, NULL);
         stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
         g->u0 = (float)penX / ATLAS_W;
         g->v0 = (float)penY / ATLAS_H;
-        g->u1 = (float)(penX + w) / ATLAS_W;
-        g->v1 = (float)(penY + h) / ATLAS_H;
-        g->w = w;
-        g->h = h;
-        g->left = gx;
-        g->top = gy;
+        g->u1 = (float)(penX + paddedW) / ATLAS_W;
+        g->v1 = (float)(penY + paddedH) / ATLAS_H;
+        g->w = paddedW;
+        g->h = paddedH;
+        g->left = gx - OUTLINE_RADIUS;
+        g->top = gy - OUTLINE_RADIUS;
         g->advance = adv * scale;
         sHas[i] = 1;
         count++;
-        penX += w + 1;
-        rowH = h > rowH ? h : rowH;
+        penX += paddedW + 1;
+        rowH = paddedH > rowH ? paddedH : rowH;
     }
     free(file);
 
@@ -350,20 +357,20 @@ void HdTextInit(void) {
 
 /* Video thread: drawing ----------------------------------------------------------- */
 
-static void Quad(const HdGlyph* g, float x, float y, uint32_t color, int alpha) {
+static void Quad(const HdGlyph* g, float x, float y, uint32_t color, int alpha, float vOffset) {
     float l = (float)(int)(x + 0.5f) + g->left, t = (float)(int)(y + 0.5f) + g->top;
 
     if (g->w == 0 || color == 0) {
         return;
     }
     glColor4f((color & 0xFF) / 255.0f, ((color >> 8) & 0xFF) / 255.0f, ((color >> 16) & 0xFF) / 255.0f, alpha / 255.0f);
-    glTexCoord2f(g->u0, g->v0);
+    glTexCoord2f(g->u0, g->v0 + vOffset);
     glVertex3f(l, t, 0);
-    glTexCoord2f(g->u1, g->v0);
+    glTexCoord2f(g->u1, g->v0 + vOffset);
     glVertex3f(l + g->w, t, 0);
-    glTexCoord2f(g->u1, g->v1);
+    glTexCoord2f(g->u1, g->v1 + vOffset);
     glVertex3f(l + g->w, t + g->h, 0);
-    glTexCoord2f(g->u0, g->v1);
+    glTexCoord2f(g->u0, g->v1 + vOffset);
     glVertex3f(l, t + g->h, 0);
 }
 
@@ -376,7 +383,7 @@ static int CompareGlyphs(const void* a, const void* b) {
 
 void HdTextDraw(const PpuGlyph* in, int n, float x0, float x1, float u0, float u1, int frameW) {
     static PpuGlyph glyphs[PPU_MAX_GLYPHS];
-    float kx, ky = sFontScale, shadow = 2.0f, lineEnd = 0;
+    float kx, ky = sFontScale, lineEnd = 0;
     int margin = (frameW - GBA_SCREEN_WIDTH) / 2, lineY = -1000, lineGameEnd = 0, i, j, pass;
 
     if (n <= 0 || sAtlasTex == 0) {
@@ -427,9 +434,9 @@ void HdTextDraw(const PpuGlyph* in, int n, float x0, float x1, float u0, float u
                 const HdGlyph* g = &sGlyphs[glyphs[t].code];
 
                 if (pass == 0) {
-                    Quad(g, pen + shadow, baseline + shadow, glyphs[t].shadow, glyphs[t].alpha);
+                    Quad(g, pen, baseline, glyphs[t].outline, glyphs[t].alpha, 0.5f);
                 } else {
-                    Quad(g, pen, baseline, glyphs[t].face, glyphs[t].alpha);
+                    Quad(g, pen, baseline, glyphs[t].face, glyphs[t].alpha, 0.0f);
                 }
                 pen += g->advance;
             }

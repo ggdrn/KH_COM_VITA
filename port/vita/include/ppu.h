@@ -32,7 +32,7 @@ typedef struct PpuGlyph {
     uint8_t width; /* the pixel font's advance */
     uint8_t alpha; /* 255 opaque */
     uint8_t pad;
-    uint32_t face, shadow; /* RGBA8888 (shadow 0: none) */
+    uint32_t face, outline; /* RGBA8888 */
 } PpuGlyph;
 
 /* Everything the renderer reads for one frame, captured by the game thread. */

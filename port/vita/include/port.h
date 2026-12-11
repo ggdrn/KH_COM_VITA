@@ -65,10 +65,11 @@ int PortSkipIntro(void);
 /* Dialogue types one character a frame (port menu option; src/evt/event_message.c). */
 int PortFastText(void);
 /* HD text (port/vita/host/vita_hdtext.c). A glyph's tag is its character and
- * the pixel font's advance; 0 is not text. msg.c sets gPortTextChar while it
+ * the pixel font's advance and highlight flag. msg.c sets gPortTextChar while it
  * draws a glyph, the sprite engine (engine.c) tags the sprite entries and the
  * OAM slots made from them. */
 #define PORT_TEXT_TAG(code, width) ((uint16_t)((code) | ((width) << 8)))
+#define PORT_TEXT_HIGHLIGHT 0x8000
 extern int gPortTextChar;
 void PortSpriteTag(int entry);
 void PortOamTag(int slot, int entry, const uint16_t* oam);

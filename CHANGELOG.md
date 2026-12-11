@@ -8,6 +8,14 @@ Newest version first.
 
 ---
 
+## v0.9.0 — European battle fix, HD text contrast, jump pad input
+
+- Fixed an invalid read when displaying stocked-card combination names on the European ROM.
+- **HD TEXT** uses white letters with black outlines for dialogue and information boxes. Colored highlights keep their fill and gain the same outline.
+- On jump pads, the character stays in contact during the windup after the jump button is pressed. The intermittent issue reported on hardware is still under investigation.
+
+---
+
 ## v0.08.08 — Startup fix for older kubridge, Riku save fixes, HD text
 
 ### Fixed
