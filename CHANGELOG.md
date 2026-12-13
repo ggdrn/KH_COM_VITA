@@ -8,6 +8,13 @@ Newest version first.
 
 ---
 
+## v1.0 — USA fan translation compatibility
+
+- Accepts full-size USA ROMs with the `B8CE` game code without requiring the original SHA-1.
+- The European ROM still requires the original SHA-1. Patched USA ROMs use their cartridge font.
+
+---
+
 ## v0.9.0 — European battle fix, HD text contrast, jump pad input
 
 - Fixed an invalid read when displaying stocked-card combination names on the European ROM.

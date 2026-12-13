@@ -324,7 +324,10 @@ def configure_version(version, args):
     include_dirs = ["include"] + sorted(str(p) for p in Path("include").iterdir() if p.is_dir() and p.name != "gba")
 
     port_version = Path("port/vita/VERSION").read_text().strip()
-    major, minor, patch_level = port_version.split(".")
+    release_fields = [int(field) for field in port_version.split(".")]
+    # Keep older 0.x.y releases mapped to x.y in the Vita's two-part APP_VER.
+    app_major, app_minor = (release_fields[1:3] if len(release_fields) == 3 and release_fields[0] == 0
+                            else release_fields[:2])
     vd = f"-DVERSION_{version.upper()} -DPORT_VERSION=\\\"{port_version}\\\""
     with open(f"build.vita.{version}.ninja", "w") as f:
         n = ninja_syntax.Writer(f)
@@ -443,10 +446,9 @@ def configure_version(version, args):
         n.build(audit, "audit_rom", stripped, implicit=["tools/vita/audit_rom_free.py"])
         n.build(velf, "velf", stripped, order_only=[audit])
         n.build(eboot, "eboot", velf)
-        # APP_VER only holds XX.YY, so it carries the last two version fields.
         n.build(sfo, "sfo", implicit=["tools/vita/configure_vita.py", "port/vita/VERSION"],
                 variables={"titleid": "KHCOM0001", "title": "Kingdom Hearts: Chain of Memories",
-                           "appver": f"{int(minor):02d}.{int(patch_level):02d}"})
+                           "appver": f"{app_major:02d}.{app_minor:02d}"})
         # LiveArea images, converted to the sizes and 8-bit palette format the
         # Vita requires (tools/vita/livearea.py); hidden files are left out.
         sce_src = [p for p in sorted(Path("port/vita/sce_sys").rglob("*"))

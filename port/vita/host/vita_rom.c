@@ -3,9 +3,8 @@
  *
  * The executable ships with every byte that comes from the ROM zeroed
  * (tools/vita/strip_rom_data.py); app0:rommap.bin lists where each run of
- * those bytes lives in the ROM. At startup this reads the ROM, checks that it
- * is the expected dump (SHA-1) and copies the runs back into place, before
- * any game code runs.
+ * those bytes lives in the ROM. Startup selects a matching regional ROM and
+ * copies those runs back into place before any game code runs.
  */
 #include <psp2/appmgr.h>
 #include <psp2/apputil.h>
@@ -52,7 +51,14 @@
 #define EU_EBOOT "app0:/eboot_eu.self"
 /* SHA-1 of the European ROM (B8CP). */
 static const uint8_t sEuSha1[20] = { 0x8d, 0xb7, 0x35, 0x86, 0xcd, 0xb1, 0x1b, 0x37, 0x95, 0x90, 0x7e, 0xde, 0xbf, 0x43, 0x22, 0x8d, 0xbc, 0xd3, 0xe6, 0xb2 };
+/* Delusional Moonlight's Russian translation of the USA ROM. */
+static const uint8_t sUsRussianSha1[20] = {
+    0x09, 0x97, 0x26, 0xe7, 0xd8, 0xba, 0x22, 0x7e, 0xc1, 0x07,
+    0x88, 0x7f, 0x51, 0x21, 0x7f, 0x3f, 0xa2, 0x6f, 0xcf, 0x70,
+};
 #endif
+
+int gPortRomModified;
 
 typedef struct {
     char magic[4];
@@ -204,16 +210,49 @@ static void RunEuropean(uint8_t* rom, const char* path) {
 }
 #endif
 
-/* Whether rom (size bytes, SHA-1 sha) is the ROM this executable is for. */
-static int RomMatches(const RomMapHeader* hdr, uint32_t size, const uint8_t* sha) {
-    return size == hdr->romSize && !memcmp(sha, hdr->sha1, 20);
+enum RomKind { ROM_UNKNOWN, ROM_ORIGINAL, ROM_PATCHED_US, ROM_EUROPEAN };
+
+static enum RomKind ClassifyRom(const RomMapHeader* hdr, const uint8_t* rom, uint32_t size) {
+    uint8_t sha[20];
+
+    if (size != hdr->romSize) {
+        return ROM_UNKNOWN;
+    }
+    Sha1(rom, size, sha);
+    if (memcmp(sha, hdr->sha1, sizeof(sha)) == 0) {
+        return ROM_ORIGINAL;
+    }
+#ifndef VERSION_EU
+    if (memcmp(sha, sEuSha1, sizeof(sha)) == 0) {
+        return ROM_EUROPEAN;
+    }
+    /* Patched USA dumps need the original size and game code. The known
+     * Russian translation is also accepted if it changed the header. */
+    if ((size >= 0xC0 && rom[0xB2] == 0x96 && memcmp(rom + 0xAC, "B8CE", 4) == 0) ||
+        memcmp(sha, sUsRussianSha1, sizeof(sha)) == 0) {
+        return ROM_PATCHED_US;
+    }
+#endif
+    return ROM_UNKNOWN;
 }
 
-/* Finds the ROM: rom.gba, or any .gba file in the folder with the right
- * SHA-1 (the USA executable also accepts the European ROM, see EU_EBOOT). */
+static int UseRom(enum RomKind kind, const char* path) {
+    if (kind != ROM_ORIGINAL && kind != ROM_PATCHED_US) {
+        return 0;
+    }
+    gPortRomModified = kind == ROM_PATCHED_US;
+    if (gPortRomModified) {
+        PortLog("rom: using patched USA ROM %s with its own font", path);
+    } else {
+        PortLog("rom: using %s", path);
+    }
+    return 1;
+}
+
+/* rom.gba takes priority. During folder scans USA still wins over Europe. */
 static uint8_t* FindRom(const RomMapHeader* hdr, uint32_t* size) {
-    uint8_t sha[20];
     uint8_t* rom = ReadWhole(ROM_PATH, size);
+    enum RomKind kind;
     SceUID dir;
     SceIoDirent ent;
 #ifndef VERSION_EU
@@ -221,18 +260,22 @@ static uint8_t* FindRom(const RomMapHeader* hdr, uint32_t* size) {
 #endif
 
     if (rom != NULL) {
-        Sha1(rom, *size, sha);
-        if (RomMatches(hdr, *size, sha)) {
+        kind = ClassifyRom(hdr, rom, *size);
+        if (UseRom(kind, ROM_PATH)) {
             return rom;
         }
 #ifndef VERSION_EU
-        if (!memcmp(sha, sEuSha1, 20)) {
+        if (kind == ROM_EUROPEAN) {
             RunEuropean(rom, ROM_PATH);
         }
 #endif
         free(rom);
-        RomFail("%s is not a copy of " GAME_NAME ", or it is modified or incomplete.\n\n"
-                "Dump your own cartridge and copy it there unchanged.", ROM_PATH);
+#ifdef VERSION_EU
+        RomFail("%s must be an unmodified dump of " GAME_NAME ".", ROM_PATH);
+#else
+        RomFail("%s must be a complete USA dump or a compatible USA translation, or the unmodified European dump.",
+                ROM_PATH);
+#endif
     }
     dir = sceIoDopen(ROM_DIR);
     if (dir >= 0) {
@@ -248,14 +291,13 @@ static uint8_t* FindRom(const RomMapHeader* hdr, uint32_t* size) {
             if (rom == NULL) {
                 continue;
             }
-            Sha1(rom, *size, sha);
-            if (RomMatches(hdr, *size, sha)) {
-                PortLog("rom: using %s", path);
+            kind = ClassifyRom(hdr, rom, *size);
+            if (UseRom(kind, path)) {
                 sceIoDclose(dir);
                 return rom;
             }
 #ifndef VERSION_EU
-            if (!memcmp(sha, sEuSha1, 20)) {
+            if (kind == ROM_EUROPEAN) {
                 snprintf(euPath, sizeof(euPath), "%s", path); /* kept looking for a USA ROM first */
             }
 #endif

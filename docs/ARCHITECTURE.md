@@ -38,7 +38,7 @@ The game's code calls GBA hardware and BIOS functions; these files provide them 
 | File | Role |
 |---|---|
 | `vita_main.c` | `main()`: clocks, config, save files (5 banks, written safely within a second of a save), logging, frame pacing, then `AgbMain()` (the game). |
-| `vita_rom.c` | Startup: finds the player's ROM, checks its SHA-1 and copies the game's data into the executable (see "ROM data"). |
+| `vita_rom.c` | Startup: finds the player's ROM, checks its region and copies the game's data into the executable (see "ROM data"). |
 | `ppu.c` | Software renderer of the GBA picture processor: tile/affine/bitmap backgrounds, sprites, windows, blending, mosaic, widescreen margins. |
 | `vita_render.c` | Captures each frame's registers and memory and renders it on two worker threads (cores 1 and 2); with Smooth edges on, the same threads then enlarge it with Scale3x straight into texture memory. |
 | `scale3x.c` | The Scale3x pixel-art upscaler (CPU), line by line through a cached buffer. |
@@ -113,8 +113,9 @@ The game's graphics, text, music, movies and constant tables are not in the VPK:
   linker relocates. `rommap.bin` lists `(address, ROM offset, length)` runs. The tool checks each run against
   the ROM and proves the result by rebuilding the original executable from the stripped one plus the ROM.
 - **Audit** (`audit_rom_free.py`): the build fails if ROM samples are still found in the executable.
-- **Startup** (`vita_rom.c`): reads `ux0:data/khcom/rom.gba`, checks the SHA-1, copies every run back
-  (adjusting for where the module was loaded), then starts the game.
+- **Startup** (`vita_rom.c`): reads `ux0:data/khcom/rom.gba` and checks its size and region. USA supports
+  compatible `B8CE` patches. Europe requires the original SHA-1. The port then copies every run back
+  (adjusting for where the module was loaded) and starts the game.
 
 ## USA and European versions
 

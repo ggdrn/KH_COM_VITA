@@ -89,12 +89,12 @@ Early and experimental (see `port/vita/VERSION`).
    functions the port needs, and the handler stays off with them. If `ux0:tai/config.txt` exists, taiHEN
    reads it instead of `ur0:tai/config.txt`.
 4. **Copy your own ROM dump** of Kingdom Hearts: Chain of Memories to `ux0:data/khcom/rom.gba`
-   (create the folder if needed; any `*.gba` file in that folder with the right checksum also works). It
-   must be the unmodified cartridge dump: USA, SHA-1 `10729bd884f8fdca7a310b6d606c52e46657aa48`, or
-   Europe, SHA-1 `8db73586cdb11b3795907edebf43228dbcd3e6b2`. `rom.gba` is used first; otherwise the USA
-   ROM wins when both are in the folder. At every
-   launch the port checks it and loads the game's graphics, text, music and movies from it (about 1–2 s);
-   without it a message explains where to put it.
+   (create the folder if needed). Recognized `*.gba` files also work. `rom.gba` is used first,
+   and USA takes priority during folder scans.
+   - **USA** accepts full-size `B8CE` dumps without requiring the original SHA-1. Fan translations
+     must retain the original data layout. The reported Russian translation by Delusional Moonlight
+     is also recognized by its checksum. Patched dumps use their cartridge font.
+   - **Europe** requires the unmodified cartridge dump with SHA-1 `8db73586cdb11b3795907edebf43228dbcd3e6b2`.
 5. Run it. On first launch it creates the rest of `ux0:data/khcom/`:
 
 | File | Purpose |
@@ -190,7 +190,7 @@ A file-by-file guide, the build/runtime flow and the conventions for changing th
 |---|---|---|
 | Build | `tools/vita/configure_vita.py` | Compiles the decomp's C with `PLATFORM_VITA` and agbcc-compatible struct layout (`-mstructure-size-boundary=32`, 4-byte-aligned 64-bit integers); assembles the data units as-is; replaces the GBA-only assembly (crt0, BIOS calls, m4a mixer) with the platform layer |
 | ROM symbols | `configure_vita.py`, `fix_abs_symbols.py` | Fixed ROM addresses from `symbols.txt` become relocatable linker aliases; a generated table (`romxlate.c`) maps GBA ROM addresses to Vita addresses for pointers stored in binary data |
-| ROM data at runtime | `tools/vita/strip_rom_data.py`, `audit_rom_free.py`, `port/vita/host/vita_rom.c` | The game's data units and the decomp's constant C tables are linked into writable sections. After linking, every byte that equals the ROM is zeroed (only relocated pointer words stay) and `rommap.bin` records where each run comes from in the ROM; the build checks each run against the ROM, rebuilds the original executable from the stripped one to prove it, and fails if samples of the ROM can still be found in it. At startup the port verifies the player's ROM (SHA-1) and copies the runs back before any game code runs |
+| ROM data at runtime | `tools/vita/strip_rom_data.py`, `audit_rom_free.py`, `port/vita/host/vita_rom.c` | The game's data units and the decomp's constant C tables are linked into writable sections. After linking, every byte that equals the ROM is zeroed (only relocated pointer words stay) and `rommap.bin` records where each run comes from in the ROM; the build checks each run against the ROM, rebuilds the original executable from the stripped one to prove it, and fails if samples of the ROM can still be found in it. At startup the port checks the player's ROM using the regional rules above and copies the runs back before any game code runs |
 | Hardware | `port/vita/game/gba_system.c` | Emulated IO registers, palette, VRAM, OAM and SRAM; DMA; interrupt dispatch; BIOS calls; the per-frame scanline/IRQ loop |
 | Sound | `port/vita/game/m4a_port.c`, `host/vita_audio.c` | The m4a sequencer and mixer (originally ARM/Thumb assembly) rewritten in C, resampled to 48 kHz for `sceAudioOut` |
 | Video | `port/vita/host/ppu.c`, `vita_render.c`, `vita_video.c`, `scale2x.c`, `scale3x.c`, `mmpx.c` | Scanline renderer for the GBA picture processor (tile/affine/bitmap backgrounds, sprites, windows, blending, mosaic), run on three cores in chunks of lines, optional upscalers (NEON), presented with vitaGL |

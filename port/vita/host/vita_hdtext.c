@@ -68,7 +68,8 @@ void PortSpriteTag(int entry) {
         return;
     }
     /* Codes below 0x20 are icons (arrows, button shapes): they stay pixel art. */
-    sEntryTag[entry] = c != 0 && gPortConfig.hdText && sHas[c & 0xFF] ? (uint16_t)c : 0;
+    /* Translations can replace the glyphs behind the original character codes. */
+    sEntryTag[entry] = c != 0 && gPortConfig.hdText && !gPortRomModified && sHas[c & 0xFF] ? (uint16_t)c : 0;
 }
 
 void PortOamTag(int slot, int entry, const uint16_t* oam) {

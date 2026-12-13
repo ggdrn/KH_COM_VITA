@@ -62,6 +62,7 @@ typedef struct PortConfig {
 void PortSetSaveBank(int bank);
 
 extern PortConfig gPortConfig;
+extern int gPortRomModified;
 
 void PortFlushSram(void);
 void PortSaveConfig(void);
